@@ -48,6 +48,7 @@ return [
         'password' => 'Пароль',
         'service' => 'Услуга',
         'flight' => 'Номер рейса',
+        'flightId' => 'Рейс',
         'departure_at' => 'Дата и время вылета',
         'passengers' => 'Количество пассажиров',
         'wishes' => 'Пожелания',

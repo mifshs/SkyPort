@@ -28,5 +28,7 @@ class DatabaseSeeder extends Seeder
             'password' => 'administrator',
             'role' => 'admin',
         ])->save();
+
+        $this->call(FlightSeeder::class);
     }
 }

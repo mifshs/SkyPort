@@ -40,6 +40,11 @@
 
         <dt class="text-zinc-500 dark:text-zinc-400">Способ оплаты</dt>
         <dd class="font-medium text-zinc-900 dark:text-zinc-100 break-words">{{ $booking->payment }}</dd>
+
+        <dt class="text-zinc-500 dark:text-zinc-400">Стоимость</dt>
+        <dd class="font-semibold text-zinc-900 dark:text-zinc-100">
+            {{ number_format($booking->total_price, 0, ',', ' ') }} ₽
+        </dd>
     </dl>
 
     @isset($actions)

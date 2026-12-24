@@ -21,16 +21,10 @@ export default defineConfig({
         tailwindcss(),
     ]),
     server: {
-        cors: true,
-        watch: {
-            ignored: [
-                '**/.agents/**',
-                '**/.claude/**',
-                '**/.cursor/**',
-                '**/.junie/**',
-                '**/storage/framework/views/**',
-                '**/vendor/**',
-            ],
-        },
+    host: '127.0.0.1',
+    hmr: {
+        host: '127.0.0.1',
+    },
+        
     },
 });

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Booking;
+use App\Models\Flight;
 use App\Models\Status;
 use App\Models\User;
 use Livewire\Livewire;
@@ -13,11 +14,15 @@ beforeEach(function () {
 
 function makeBooking(User $user, array $attributes = []): Booking
 {
+    $service = $attributes['service'] ?? Booking::SERVICES[0];
+    $passengers = $attributes['passengers'] ?? 2;
+
     return $user->bookings()->create([
-        'service' => Booking::SERVICES[0],
+        'service' => $service,
         'flight' => 'SU 1234',
         'departure_at' => now()->addDays(2),
-        'passengers' => 2,
+        'passengers' => $passengers,
+        'total_price' => Booking::calculateTotal($service, $passengers),
         'wishes' => 'Место у окна',
         'payment' => Booking::PAYMENTS[0],
         'status_id' => Status::where('title', Status::NEW)->value('id'),
@@ -30,9 +35,10 @@ function statusId(string $title): int
     return Status::where('title', $title)->value('id');
 }
 
-test('статусы соответствуют ТЗ', function () {
+test('статусы и рейсы соответствуют ТЗ', function () {
     expect(Status::orderBy('id')->pluck('title')->all())
-        ->toBe(['новая', 'подтверждена', 'услуга оказана', 'отменена']);
+        ->toBe(['новая', 'подтверждена', 'услуга оказана', 'отменена'])
+        ->and(Flight::count())->toBeGreaterThanOrEqual(5);
 });
 
 test('главная ведёт на вход, страницы входа и регистрации открываются', function () {
@@ -96,30 +102,51 @@ test('вход: неверный пароль — сообщение на рус
     $this->get('/dashboard')->assertRedirect(route('admin.bookings'));
 });
 
-test('разграничение доступа', function () {
+test('разграничение доступа и своя страница 403', function () {
     $this->get('/bookings')->assertRedirect('/login');
     $this->get('/admin/bookings')->assertRedirect('/login');
-    $this->actingAs($this->user)->get('/admin/bookings')->assertForbidden();
-    $this->actingAs($this->admin)->get('/bookings')->assertForbidden();
-    $this->actingAs($this->admin)->get('/bookings/create')->assertForbidden();
+    $this->actingAs($this->user)->get('/admin/bookings')
+        ->assertForbidden()
+        ->assertSee('403')
+        ->assertSee('Доступ запрещён')
+        ->assertSee('На главную');
+    $this->actingAs($this->admin)->get('/bookings')
+        ->assertForbidden()
+        ->assertSee('На главную');
+    $this->actingAs($this->admin)->get('/bookings/create')
+        ->assertForbidden()
+        ->assertSee('На главную');
 });
 
-test('создание заявки: проверка данных, номер рейса приводится к единому виду', function () {
+test('создание заявки: выбор рейса из БД, автоподстановка вылета и расчёт стоимости на сервере', function () {
+    $pastFlight = Flight::create([
+        'number' => 'XX 999',
+        'destination' => 'Прошлый рейс',
+        'departure_at' => now()->subHour(),
+    ]);
+
     Livewire::actingAs($this->user)->test('pages::bookings.create')
         ->set('service', 'неизвестно')
-        ->set('flight', 'РЕЙС5')
-        ->set('departure_at', '2020-01-01T10:00')
+        ->set('flightId', 999999)
         ->set('passengers', 12)
         ->set('payment', '')
         ->call('save')
-        ->assertHasErrors(['service', 'flight', 'departure_at', 'passengers', 'payment']);
-
-    $departure = now()->addDays(3)->format('Y-m-d\TH:i');
+        ->assertHasErrors(['service', 'flightId', 'passengers', 'payment']);
 
     Livewire::actingAs($this->user)->test('pages::bookings.create')
         ->set('service', Booking::SERVICES[0])
-        ->set('flight', 'su1234')
-        ->set('departure_at', $departure)
+        ->set('flightId', $pastFlight->id)
+        ->set('passengers', 1)
+        ->set('payment', Booking::PAYMENTS[0])
+        ->call('save')
+        ->assertHasErrors(['flightId']);
+
+    $flight = Flight::where('departure_at', '>', now())->firstOrFail();
+
+    Livewire::actingAs($this->user)->test('pages::bookings.create')
+        ->set('service', 'Бизнес-зал')
+        ->set('flightId', $flight->id)
+        ->assertSet('departure_at', $flight->departure_at->format('Y-m-d\TH:i'))
         ->set('passengers', 2)
         ->set('wishes', '   ')
         ->set('payment', Booking::PAYMENTS[0])
@@ -129,23 +156,25 @@ test('создание заявки: проверка данных, номер �
 
     $booking = Booking::firstOrFail();
 
-    expect($booking->flight)->toBe('SU 1234')
+    expect($booking->flight)->toBe($flight->number)
+        ->and($booking->departure_at->format('Y-m-d H:i'))->toBe($flight->departure_at->format('Y-m-d H:i'))
+        ->and($booking->total_price)->toBe(Booking::SERVICE_PRICES['Бизнес-зал'] * 2)
         ->and($booking->wishes)->toBeNull()
-        ->and($booking->status->title)->toBe('новая')
-        ->and($booking->departure_at->isFuture())->toBeTrue();
+        ->and($booking->status->title)->toBe('новая');
 });
 
-test('пассажир видит только свои заявки', function () {
-    $mine = makeBooking($this->user, ['flight' => 'SU 1111']);
+test('пассажир видит только свои заявки и их стоимость', function () {
+    $mine = makeBooking($this->user, ['flight' => 'SU 1111', 'service' => 'Бизнес-зал', 'passengers' => 2]);
     $other = makeBooking(User::factory()->create(), ['flight' => 'S7 2222']);
 
     Livewire::actingAs($this->user)->test('pages::bookings.index')
         ->assertSee($mine->flight)
+        ->assertSee('7 000 ₽')
         ->assertDontSee($other->flight);
 });
 
 test('пассажир отменяет свою новую заявку', function () {
-    $booking = makeBooking($this->user);
+    $booking = makeBooking($this->user, ['departure_at' => now()->addHours(3)]);
 
     Livewire::actingAs($this->user)->test('pages::bookings.index')
         ->assertSee('Отменить заявку')
@@ -155,7 +184,7 @@ test('пассажир отменяет свою новую заявку', funct
     expect($booking->fresh()->status->title)->toBe('отменена');
 });
 
-test('нельзя отменить чужую или уже подтверждённую заявку', function () {
+test('нельзя отменить чужую, подтверждённую или заявку менее чем за 2 часа до вылета', function () {
     $foreign = makeBooking(User::factory()->create());
     Livewire::actingAs($this->user)->test('pages::bookings.index')
         ->call('cancel', $foreign->id)
@@ -168,6 +197,13 @@ test('нельзя отменить чужую или уже подтвержд�
         ->call('cancel', $confirmed->id)
         ->assertForbidden();
     expect($confirmed->fresh()->status->title)->toBe('подтверждена');
+
+    $soon = makeBooking($this->user, ['departure_at' => now()->addMinutes(90)]);
+    Livewire::actingAs($this->user)->test('pages::bookings.index')
+        ->assertDontSee('Отменить заявку')
+        ->call('cancel', $soon->id)
+        ->assertForbidden();
+    expect($soon->fresh()->status->title)->toBe('новая');
 });
 
 test('администратор видит данные пассажира и меняет статус', function () {
@@ -183,7 +219,7 @@ test('администратор видит данные пассажира и �
     expect($booking->fresh()->status->title)->toBe('услуга оказана');
 });
 
-test('администратор фильтрует заявки по статусу', function () {
+test('администратор фильтрует заявки по статусу и ищет по номеру рейса', function () {
     $newBooking = makeBooking($this->user, ['flight' => 'SU 1001']);
     $confirmedBooking = makeBooking($this->user, [
         'flight' => 'S7 2002',
@@ -195,7 +231,33 @@ test('администратор фильтрует заявки по стату
         ->assertSee($confirmedBooking->flight)
         ->set('filter', (string) statusId('новая'))
         ->assertSee($newBooking->flight)
-        ->assertDontSee($confirmedBooking->flight);
+        ->assertDontSee($confirmedBooking->flight)
+        ->set('filter', '')
+        ->set('search', 's72002')
+        ->assertSee($confirmedBooking->flight)
+        ->assertDontSee($newBooking->flight);
+});
+
+test('панель администратора выводит по 10 заявок на страницу и фильтр сбрасывает страницу', function () {
+    for ($i = 1; $i <= 12; $i++) {
+        makeBooking($this->user, [
+            'flight' => sprintf('SU %04d', 1000 + $i),
+            'departure_at' => now()->addDays(2)->addMinutes($i),
+            'status_id' => $i === 1 ? statusId('подтверждена') : statusId('новая'),
+        ]);
+    }
+
+    Livewire::actingAs($this->admin)->test('pages::admin.bookings')
+        ->assertSee('SU 1001')
+        ->assertSee('SU 1010')
+        ->assertDontSee('SU 1011')
+        ->call('nextPage')
+        ->assertSee('SU 1011')
+        ->assertSee('SU 1012')
+        ->assertDontSee('SU 1001')
+        ->set('filter', (string) statusId('подтверждена'))
+        ->assertSee('SU 1001')
+        ->assertDontSee('SU 1011');
 });
 
 test('пассажир не может вызвать updateStatus', function () {

@@ -19,7 +19,11 @@ new #[Title('Мои заявки')] class extends Component
         // Ищем только среди заявок текущего пользователя: чужая заявка даст 404
         $booking = auth()->user()->bookings()->findOrFail($bookingId);
 
-        abort_unless($booking->isCancellable(), 403, 'Заявку уже обработал диспетчер');
+        abort_unless(
+            $booking->isCancellable(),
+            403,
+            'Отменить заявку можно только в статусе «новая» не позже чем за 2 часа до вылета'
+        );
 
         $booking->update(['status_id' => Status::where('title', Status::CANCELLED)->value('id')]);
 

@@ -4,7 +4,7 @@
 
         <x-auth-session-status class="text-center" :status="session('status')" />
 
-        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-5">
+        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-5" x-data>
             @csrf
 
             <flux:input
@@ -42,6 +42,7 @@
                 label="Телефон"
                 :value="old('tel')"
                 type="tel"
+                mask="+7 999 999-99-99"
                 maxlength="20"
                 required
                 autocomplete="tel"
