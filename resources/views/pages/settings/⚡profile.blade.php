@@ -1,8 +1,8 @@
 <?php
 
 use App\Concerns\ProfileValidationRules;
-use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Flux\Flux;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
@@ -10,10 +10,18 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Profile settings')] class extends Component {
+new #[Title('Настройки профиля')] class extends Component
+{
     use ProfileValidationRules;
 
-    public string $name = '';
+    public string $lastname = '';
+
+    public string $firstname = '';
+
+    public string $middlename = '';
+
+    public string $tel = '';
+
     public string $email = '';
 
     /**
@@ -21,8 +29,12 @@ new #[Title('Profile settings')] class extends Component {
      */
     public function mount(): void
     {
-        $this->name = Auth::user()->name;
-        $this->email = Auth::user()->email;
+        $user = Auth::user();
+        $this->lastname = $user->lastname;
+        $this->firstname = $user->firstname;
+        $this->middlename = (string) ($user->middlename ?? '');
+        $this->tel = $user->tel;
+        $this->email = $user->email;
     }
 
     /**
@@ -37,6 +49,7 @@ new #[Title('Profile settings')] class extends Component {
         }
 
         $validated = $this->validate($this->profileRules($user->id));
+        $validated['middlename'] = trim($validated['middlename'] ?? '') ?: null;
 
         $user->fill($validated);
 
@@ -88,10 +101,16 @@ new #[Title('Profile settings')] class extends Component {
 
     <x-pages::settings.layout :heading="__('Profile')" :subheading="__('Update your name and email address')">
         <form wire:submit="updateProfileInformation" class="my-6 w-full space-y-6">
-            <flux:input wire:model="name" :label="__('Name')" type="text" required autofocus autocomplete="name" />
+            <flux:input wire:model="lastname" label="Фамилия" type="text" required autofocus autocomplete="family-name" />
+
+            <flux:input wire:model="firstname" label="Имя" type="text" required autocomplete="given-name" />
+
+            <flux:input wire:model="middlename" label="Отчество" type="text" autocomplete="additional-name" />
+
+            <flux:input wire:model="tel" label="Телефон" type="tel" maxlength="20" required autocomplete="tel" />
 
             <div>
-                <flux:input wire:model="email" :label="__('Email')" type="email" required autocomplete="email" />
+                <flux:input wire:model="email" label="Email" type="email" required autocomplete="email" />
 
                 @if ($this->hasUnverifiedEmail)
                     <div>
@@ -118,7 +137,6 @@ new #[Title('Profile settings')] class extends Component {
                         {{ __('Save') }}
                     </flux:button>
                 </div>
-
             </div>
         </form>
 
